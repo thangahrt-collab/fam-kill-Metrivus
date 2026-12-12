@@ -5,21 +5,21 @@ local VirtualUser = game:GetService("VirtualUser")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local LocalPlayer = Players.LocalPlayer
 
--- Cố định vũ khí mới và 2 tọa độ luân phiên (cộng 3 trục Y để đứng chuẩn mặt đất)
-local TARGET_NAME = "Metrivus Gauntlet"
-local TARGET_ID = "rbxassetid://118306566236505"
-local FARM_CFRAME_1 = CFrame.new(-24.75, 24.00 + 3, 123.77)
-local FARM_CFRAME_2 = CFrame.new(-5.45, 24.00 + 3, -80.37)
+local WEAPON_LIST = {
+    { Name = "Metrivus Gauntlet", Id = "rbxassetid://118306566236505" },
+    { Name = "Holiday Scythe",    Id = "rbxassetid://77601014659721" },
+    { Name = "Phantom Scythe",    Id = "rbxassetid://86848676550470" }
+}
+local FARM_SPOTS = {
+    CFrame.new(-24.75, 24.00 + 3, 123.77),
+    CFrame.new(-5.45,  24.00 + 3, -80.37),
+    CFrame.new(12.35,  24.00 + 3, 280.98)
+}
 
-if game.CoreGui:FindFirstChild("PhantomFarmV2") then
-    game.CoreGui.PhantomFarmV2:Destroy()
-end
+if game.CoreGui:FindFirstChild("PhantomFarmV2") then game.CoreGui.PhantomFarmV2:Destroy() end
 
--- 1. Anti-AFK chạy ngầm tự động
-LocalPlayer.Idled:Connect(function()
-    VirtualUser:CaptureController()
-    VirtualUser:ClickButton2(Vector2.new())
-end)
+-- 1. Anti-AFK
+LocalPlayer.Idled:Connect(function() VirtualUser:CaptureController() VirtualUser:ClickButton2(Vector2.new()) end)
 task.spawn(function()
     while task.wait(45) do
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -27,7 +27,7 @@ task.spawn(function()
     end
 end)
 
--- 2. Giao diện bảng điều khiển thu gọn (5 nút)
+-- 2. Giao diện
 local gui = Instance.new("ScreenGui", game.CoreGui)
 gui.Name = "PhantomFarmV2"
 gui.ResetOnSpawn = false
@@ -44,7 +44,7 @@ local title = Instance.new("TextLabel", main)
 title.Size = UDim2.new(1, -55, 0, 30)
 title.Position = UDim2.new(0, 8, 0, 0)
 title.BackgroundTransparency = 1
-title.Text = "Metrivus Rebirth Farm"
+title.Text = "Multi-Farm [10s Đồng Bộ]"
 title.TextColor3 = Color3.fromRGB(100, 255, 150)
 title.TextSize = 12
 title.Font = Enum.Font.GothamBold
@@ -84,16 +84,15 @@ local function createBtn(text, yPos)
     return btn
 end
 
-local tpBtn = createBtn("TP 2 Điểm (Mỗi 9s): TẮT", 6)
-local lockBtn = createBtn("Khóa Metrivus Gauntlet: TẮT", 46)
-local farmBtn = createBtn("Auto Đánh Liên Tục: TẮT", 86)
+local tpBtn = createBtn("TP 3 Điểm (Mỗi 10s): TẮT", 6)
+local lockBtn = createBtn("Đổi 3 Vũ Khí (Mỗi 10s): TẮT", 46)
+local farmBtn = createBtn("Auto Đánh Thông Minh: TẮT", 86)
 local rebirthBtn = createBtn("Tự Động Tái Sinh: TẮT", 126)
 local flingBtn = createBtn("Anti-Fling (Chống Hất): BẬT", 166)
 flingBtn.TextColor3 = Color3.fromRGB(100, 255, 120)
 
--- Trạng thái tính năng
-local autoTp, lockWeapon, autoFarm, autoRebirth, antiFling, mini = false, false, false, false, true, false
-local currentSpot = 1
+local autoTp, cycleWeapon, autoFarm, autoRebirth, antiFling, mini = false, false, false, false, true, false
+local currentSpotIdx, currentWeaponIdx, syncTimer, gauntletClicked = 1, 1, 0, false
 
 local function toggleState(btn, state, label)
     btn.Text = label .. (state and ": BẬT" or ": TẮT")
@@ -102,112 +101,91 @@ end
 
 tpBtn.MouseButton1Click:Connect(function()
     autoTp = not autoTp
-    toggleState(tpBtn, autoTp, "TP 2 Điểm (Mỗi 9s)")
+    toggleState(tpBtn, autoTp, "TP 3 Điểm (Mỗi 10s)")
     if autoTp then
-        currentSpot = 1
+        currentSpotIdx, currentWeaponIdx, syncTimer, gauntletClicked = 1, 1, 0, false
         local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.CFrame = FARM_CFRAME_1
-        end
+        if hrp then hrp.AssemblyLinearVelocity = Vector3.zero hrp.CFrame = FARM_SPOTS[1] end
     end
 end)
 
 lockBtn.MouseButton1Click:Connect(function()
-    lockWeapon = not lockWeapon
-    toggleState(lockBtn, lockWeapon, "Khóa Metrivus Gauntlet")
-    pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, not lockWeapon) end)
+    cycleWeapon = not cycleWeapon
+    toggleState(lockBtn, cycleWeapon, "Đổi 3 Vũ Khí (Mỗi 10s)")
+    if cycleWeapon then
+        currentWeaponIdx = autoTp and currentSpotIdx or 1
+        gauntletClicked = false
+        if not autoTp then syncTimer = 0 end
+    end
+    pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, not cycleWeapon) end)
 end)
 
-farmBtn.MouseButton1Click:Connect(function()
-    autoFarm = not autoFarm
-    toggleState(farmBtn, autoFarm, "Auto Đánh Liên Tục")
-end)
+farmBtn.MouseButton1Click:Connect(function() autoFarm = not autoFarm gauntletClicked = false toggleState(farmBtn, autoFarm, "Auto Đánh Thông Minh") end)
+rebirthBtn.MouseButton1Click:Connect(function() autoRebirth = not autoRebirth toggleState(rebirthBtn, autoRebirth, "Tự Động Tái Sinh") end)
+flingBtn.MouseButton1Click:Connect(function() antiFling = not antiFling toggleState(flingBtn, antiFling, "Anti-Fling (Chống Hất)") end)
+minBtn.MouseButton1Click:Connect(function() mini = not mini body.Visible = not mini main.Size = mini and UDim2.new(0, 235, 0, 30) or UDim2.new(0, 235, 0, 240) minBtn.Text = mini and "+" or "-" end)
+closeBtn.MouseButton1Click:Connect(function() autoTp, cycleWeapon, autoFarm, autoRebirth, antiFling = false, false, false, false, false pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end) gui:Destroy() end)
 
-rebirthBtn.MouseButton1Click:Connect(function()
-    autoRebirth = not autoRebirth
-    toggleState(rebirthBtn, autoRebirth, "Tự Động Tái Sinh")
-end)
-
-flingBtn.MouseButton1Click:Connect(function()
-    antiFling = not antiFling
-    toggleState(flingBtn, antiFling, "Anti-Fling (Chống Hất)")
-end)
-
-minBtn.MouseButton1Click:Connect(function()
-    mini = not mini
-    body.Visible = not mini
-    main.Size = mini and UDim2.new(0, 235, 0, 30) or UDim2.new(0, 235, 0, 240)
-    minBtn.Text = mini and "+" or "-"
-end)
-
-closeBtn.MouseButton1Click:Connect(function()
-    autoTp, lockWeapon, autoFarm, autoRebirth, antiFling = false, false, false, false, false
-    pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, true) end)
-    gui:Destroy()
-end)
-
--- 3. Vòng lặp Anti-Fling (Tắt va chạm & triệt tiêu lực văng)
+-- 3. Anti-Fling
 RunService.Stepped:Connect(function()
     if not antiFling then return end
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= LocalPlayer and plr.Character then
-            for _, part in ipairs(plr.Character:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.CanCollide = false
-                end
-            end
+            for _, part in ipairs(plr.Character:GetDescendants()) do if part:IsA("BasePart") then part.CanCollide = false end end
         end
     end
-    local myChar = LocalPlayer.Character
-    local myHrp = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    local myHrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
     if myHrp then
-        if myHrp.AssemblyAngularVelocity.Magnitude > 50 then
-            myHrp.AssemblyAngularVelocity = Vector3.zero
-        end
-        if myHrp.AssemblyLinearVelocity.Magnitude > 150 then
-            myHrp.AssemblyLinearVelocity = Vector3.zero
-        end
+        if myHrp.AssemblyAngularVelocity.Magnitude > 50 then myHrp.AssemblyAngularVelocity = Vector3.zero end
+        if myHrp.AssemblyLinearVelocity.Magnitude > 150 then myHrp.AssemblyLinearVelocity = Vector3.zero end
     end
 end)
 
--- 4. Vòng lặp tốc biến luân phiên giữa Điểm 1 và Điểm 2 đúng mỗi 9 giây
+-- 4. Bộ đếm chung 10s
 task.spawn(function()
-    while task.wait(9) do
-        if autoTp then
-            local char = LocalPlayer.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                if currentSpot == 1 then
-                    currentSpot = 2
-                    hrp.CFrame = FARM_CFRAME_2
-                else
-                    currentSpot = 1
-                    hrp.CFrame = FARM_CFRAME_1
+    while true do
+        local dt = task.wait(0.2)
+        if autoTp or cycleWeapon then
+            syncTimer = syncTimer + dt
+            if syncTimer >= 10 then
+                syncTimer = 0
+                gauntletClicked = false
+                if autoTp then
+                    currentSpotIdx = (currentSpotIdx % #FARM_SPOTS) + 1
+                    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    if hrp then hrp.AssemblyLinearVelocity = Vector3.zero hrp.CFrame = FARM_SPOTS[currentSpotIdx] end
                 end
+                if cycleWeapon then currentWeaponIdx = autoTp and currentSpotIdx or ((currentWeaponIdx % #WEAPON_LIST) + 1) end
             end
-        end
+        else syncTimer = 0 end
     end
 end)
 
--- 5. Khóa chặt Metrivus Gauntlet & Auto đánh
-local function isTargetWeapon(tool)
-    return tool:IsA("Tool") and (tool.Name == TARGET_NAME or tostring(tool.TextureId) == TARGET_ID)
+-- 5. Khóa vũ khí & Auto đánh thông minh
+local function isCurrentWeapon(tool)
+    local t = WEAPON_LIST[currentWeaponIdx]
+    return tool:IsA("Tool") and (tool.Name == t.Name or tostring(tool.TextureId) == t.Id)
+end
+
+local function isMetrivusGauntlet(tool)
+    return tool and tool:IsA("Tool") and (tool.Name == "Metrivus Gauntlet" or tostring(tool.TextureId) == "rbxassetid://118306566236505")
+end
+
+local function performClick(tool)
+    if tool then tool:Activate() end
+    VirtualInputManager:SendMouseButtonEvent(500, 300, 0, true, game, 1)
+    task.wait(0.05)
+    VirtualInputManager:SendMouseButtonEvent(500, 300, 0, false, game, 1)
 end
 
 RunService.Heartbeat:Connect(function()
-    if lockWeapon then
+    if cycleWeapon then
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         local equipped = char and char:FindFirstChildOfClass("Tool")
-        if hum and hum.Health > 0 and (not equipped or not isTargetWeapon(equipped)) then
+        if hum and hum.Health > 0 and (not equipped or not isCurrentWeapon(equipped)) then
             local bp = LocalPlayer:FindFirstChild("Backpack")
-            if bp then
-                for _, item in ipairs(bp:GetChildren()) do
-                    if isTargetWeapon(item) then hum:EquipTool(item) break end
-                end
-            end
+            if bp then for _, item in ipairs(bp:GetChildren()) do if isCurrentWeapon(item) then hum:EquipTool(item) break end end end
         end
     end
 end)
@@ -215,12 +193,15 @@ end)
 task.spawn(function()
     while task.wait(0.15) do
         if autoFarm then
-            local char = LocalPlayer.Character
-            local tool = char and char:FindFirstChildOfClass("Tool")
-            if tool then tool:Activate() end
-            VirtualInputManager:SendMouseButtonEvent(500, 300, 0, true, game, 1)
-            task.wait(0.05)
-            VirtualInputManager:SendMouseButtonEvent(500, 300, 0, false, game, 1)
+            local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            if tool then
+                if isMetrivusGauntlet(tool) then
+                    if not gauntletClicked then gauntletClicked = true task.wait(0.15) performClick(tool) end
+                else
+                    gauntletClicked = false
+                    performClick(tool)
+                end
+            else gauntletClicked = false end
         end
     end
 end)
@@ -231,13 +212,7 @@ task.spawn(function()
         if autoRebirth then
             for _, obj in ipairs(game:GetDescendants()) do
                 if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) and string.find(string.lower(obj.Name), "rebirth") then
-                    pcall(function()
-                        if obj:IsA("RemoteEvent") then
-                            obj:FireServer()
-                        else
-                            obj:InvokeServer()
-                        end
-                    end)
+                    pcall(function() if obj:IsA("RemoteEvent") then obj:FireServer() else obj:InvokeServer() end end)
                 end
             end
         end
